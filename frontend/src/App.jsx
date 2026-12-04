@@ -1,5 +1,4 @@
-
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Search,
   BookOpen,
@@ -13,60 +12,52 @@ import {
 } from "lucide-react";
 import "./App.css";
 
-const books = [
-  {
-    id: 1,
-    title: "Pride and Prejudice",
-    author: "Jane Austen",
-    category: "Classic Fiction",
-    cover: "https://covers.openlibrary.org/b/id/8225261-L.jpg",
-    description:
-      "A classic novel exploring love, relationships, social expectations and personal growth.",
-    link: "https://www.gutenberg.org/ebooks/1342",
-  },
-  {
-    id: 2,
-    title: "The Adventures of Sherlock Holmes",
-    author: "Arthur Conan Doyle",
-    category: "Mystery",
-    cover: "https://covers.openlibrary.org/b/id/8231856-L.jpg",
-    description:
-      "Follow the legendary detective Sherlock Holmes as he solves mysterious cases.",
-    link: "https://www.gutenberg.org/ebooks/1661",
-  },
-  {
-    id: 3,
-    title: "Frankenstein",
-    author: "Mary Shelley",
-    category: "Gothic Fiction",
-    cover: "https://covers.openlibrary.org/b/id/8259443-L.jpg",
-    description:
-      "A timeless gothic novel about ambition, science and the consequences of creation.",
-    link: "https://www.gutenberg.org/ebooks/84",
-  },
-  {
-    id: 4,
-    title: "Dracula",
-    author: "Bram Stoker",
-    category: "Horror",
-    cover: "https://covers.openlibrary.org/b/id/12645115-L.jpg",
-    description:
-      "An iconic gothic horror story about Count Dracula and the people who confront him.",
-    link: "https://www.gutenberg.org/ebooks/345",
-  },
-];
-
 function App() {
   const [search, setSearch] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectedBook, setSelectedBook] = useState(null);
   const [bookmarks, setBookmarks] = useState([]);
 
-  const filteredBooks = books.filter((book) =>
-    `${book.title} ${book.author} ${book.category}`
-      .toLowerCase()
-      .includes(search.toLowerCase())
-  );
+  const [books, setBooks] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  // Fetch books from FastAPI whenever the search term changes.
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const fetchBooks = async () => {
+      try {
+        setLoading(true);
+        setError("");
+
+        const response = await fetch(
+          `/api/books?search=${encodeURIComponent(search)}`,
+          { signal: controller.signal }
+        );
+
+        if (!response.ok) {
+          throw new Error(`API request failed: ${response.status}`);
+        }
+
+        const data = await response.json();
+        setBooks(data);
+      } catch (err) {
+        if (err.name !== "AbortError") {
+          setError("Unable to load books. Please try again.");
+          console.error("Book API error:", err);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    fetchBooks();
+
+    return () => controller.abort();
+  }, [search]);
 
   const toggleBookmark = (bookId) => {
     setBookmarks((previous) =>
@@ -195,60 +186,72 @@ function App() {
             </div>
 
             <span className="book-count">
-              {filteredBooks.length} books
+              {books.length} books
             </span>
           </div>
 
           <div className="book-grid">
-            {filteredBooks.map((book) => (
-              <article className="book-card" key={book.id}>
-                <div className="cover-wrapper">
-                  <img
-                    src={book.cover}
-                    alt={book.title}
-                    loading="lazy"
-                    onError={(event) => {
-                      event.currentTarget.style.display = "none";
-                    }}
-                  />
+            {loading && (
+              <p className="empty-message">Loading books...</p>
+            )}
 
-                  <span className="free-label">FREE</span>
-                </div>
+            {error && (
+              <p className="empty-message">{error}</p>
+            )}
 
-                <div className="book-info">
-                  <span className="category">{book.category}</span>
+            {!loading &&
+              !error &&
+              books.map((book) => (
+                <article className="book-card" key={book.id}>
+                  <div className="cover-wrapper">
+                    {book.cover && (
+                      <img
+                        src={book.cover}
+                        alt={book.title}
+                        loading="lazy"
+                        onError={(event) => {
+                          event.currentTarget.style.display = "none";
+                        }}
+                      />
+                    )}
 
-                  <h3>{book.title}</h3>
-
-                  <p>{book.author}</p>
-
-                  <div className="book-actions">
-                    <button
-                      className="read-button"
-                      onClick={() => setSelectedBook(book)}
-                      type="button"
-                    >
-                      Explore book <ArrowRight size={16} />
-                    </button>
-
-                    <button
-                      className={
-                        bookmarks.includes(book.id)
-                          ? "bookmark-button saved"
-                          : "bookmark-button"
-                      }
-                      aria-label="Bookmark book"
-                      onClick={() => toggleBookmark(book.id)}
-                      type="button"
-                    >
-                      <Bookmark size={18} />
-                    </button>
+                    <span className="free-label">FREE</span>
                   </div>
-                </div>
-              </article>
-            ))}
 
-            {filteredBooks.length === 0 && (
+                  <div className="book-info">
+                    <span className="category">{book.category}</span>
+
+                    <h3>{book.title}</h3>
+
+                    <p>{book.author}</p>
+
+                    <div className="book-actions">
+                      <button
+                        className="read-button"
+                        onClick={() => setSelectedBook(book)}
+                        type="button"
+                      >
+                        Explore book <ArrowRight size={16} />
+                      </button>
+
+                      <button
+                        className={
+                          bookmarks.includes(book.id)
+                            ? "bookmark-button saved"
+                            : "bookmark-button"
+                        }
+                        aria-label="Bookmark book"
+                        onClick={() => toggleBookmark(book.id)}
+                        type="button"
+                      >
+                        <Bookmark size={18} />
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+
+            {!loading && !error && books.length === 0 && (
               <p className="empty-message">
                 No books found. Try another search.
               </p>
@@ -290,7 +293,7 @@ function App() {
 
             <a
               className="read-button modal-read-button"
-              href={selectedBook.link}
+              href={selectedBook.read_url}
               target="_blank"
               rel="noreferrer"
             >
@@ -321,4 +324,3 @@ function App() {
 }
 
 export default App;
-
